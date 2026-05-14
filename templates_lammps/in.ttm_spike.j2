@@ -1,0 +1,131 @@
+units           {{ units | default("metal") }}
+dimension       3
+boundary        {{ boundary | default("p p p") }}
+atom_style      {{ atom_style | default("atomic") }}
+timestep        {{ ts_init | default(0.001) }}
+variable        R_wire        equal {{ R_wire }}
+variable        track_radius  equal {{ track_radius }}
+variable        sink_thick    equal {{ sink_thick }}
+variable        T_spike       equal {{ T_spike }}
+variable        spike_steps   equal {{ spike_steps }}
+variable        Ce_ag       equal {{ Ce_ag }}
+variable        rho_e_ag    equal {{ rho_e_ag }}
+variable        kappa_e_ag  equal {{ kappa_e_ag }}
+variable        gamma_p_ag  equal {{ gamma_p_ag }}
+variable        gamma_s_ag  equal {{ gamma_s_ag }}
+variable        v0_ag       equal {{ v0_ag }}
+variable        Nx_ttm equal {{ Nx_ttm }}
+variable        Ny_ttm equal {{ Ny_ttm }}
+variable        Nz_ttm equal {{ Nz_ttm }}
+variable        capillary_steps equal {{ capillary_steps }}
+variable        cooling_steps   equal {{ cooling_steps }}
+read_data       {{ data_in }}
+mass            1 {{ mass }}
+run             0
+variable        xlo_box   equal xlo
+variable        xhi_box   equal xhi
+variable        ylo_box   equal ylo
+variable        yhi_box   equal yhi
+variable        zlo_box   equal zlo
+variable        zhi_box   equal zhi
+variable        xlo_int   equal v_xlo_box+v_sink_thick
+variable        xhi_int   equal v_xhi_box-v_sink_thick
+region          rTraza   cylinder z 0.0 0.0 ${track_radius} INF INF units box
+group           track    region rTraza
+region          rNW      cylinder x 0.0 0.0 ${R_wire} EDGE EDGE side in units box
+group           Nanowire region rNW
+region          rSinkL   block ${xlo_box} ${xlo_int} ${ylo_box} ${yhi_box} ${zlo_box} ${zhi_box} units box
+region          rSinkR   block ${xhi_int} ${xhi_box} ${ylo_box} ${yhi_box} ${zlo_box} ${zhi_box} units box
+group           sinkL    region rSinkL
+group           sinkR    region rSinkR
+group           gSink    union  sinkL sinkR
+group           gInner   subtract all gSink
+group           track_in_sink intersect track gSink
+variable        n_track_sink equal count(track_in_sink)
+variable        n_total       equal count(all)
+variable        n_nanowire    equal count(Nanowire)
+variable        n_track       equal count(track)
+variable        n_sink        equal count(gSink)
+variable        n_inner       equal count(gInner)
+pair_style      {{ pair_style | default("eam") }}
+pair_coeff      * * {{ potential_file }}
+compute         peAtom        all pe/atom
+compute         keAtom        all ke/atom
+compute         strAtom       all stress/atom NULL virial
+compute         Ttrack        track    temp
+compute         Tnw           Nanowire temp
+compute         Tinner        gInner   temp
+compute         Tsink         gSink    temp
+compute         chunkX        Nanowire chunk/atom bin/1d x lower {{ chunk_bin_width | default(2.0) }} units box
+compute         ke_max_reduce all reduce max c_keAtom
+variable        ke_max        equal c_ke_max_reduce
+variable        v_step  equal "step"
+variable        v_time  equal "time"
+variable        v_T     equal "temp"
+variable        v_Tnw   equal c_Tnw
+variable        v_Ttr   equal c_Ttrack
+variable        v_Tin   equal c_Tinner
+variable        v_Tsk   equal c_Tsink
+variable        v_Etot  equal "etotal"
+thermo          {{ thermo_every | default(500) }}
+thermo_style    custom step time temp c_Tnw c_Ttrack c_Tinner c_Tsink v_ke_max pe ke etotal press
+thermo_modify   norm yes lost warn
+reset_timestep  0
+timestep        {{ ts_init | default(0.001) }}
+minimize        {{ min_etol | default("1e-10") }} {{ min_ftol | default("1e-10") }} {{ min_maxiter | default(10000) }} {{ min_maxeval | default(100000) }}
+fix             BoxVol all box/relax x 0.0
+minimize        {{ min_etol | default("1e-10") }} {{ min_ftol | default("1e-10") }} {{ min_maxiter | default(10000) }} {{ min_maxeval | default(100000) }}
+unfix           BoxVol
+minimize        {{ min_etol | default("1e-10") }} {{ min_ftol | default("1e-10") }} {{ min_maxiter | default(10000) }} {{ min_maxeval | default(100000) }}
+velocity        all create {{ T_init | default(300.0) }} {{ seed_velocity }} mom yes rot yes dist gaussian
+fix             nve_eq  all nve
+fix             lan_eq  all langevin {{ T_init | default(300.0) }} {{ T_init | default(300.0) }} {{ lan_eq_tdamp | default(1.0) }} {{ seed_lan_eq }}
+run             {{ equil_steps | default(20000) }}
+unfix           lan_eq
+unfix           nve_eq
+reset_timestep  0
+timestep        {{ ts_spike | default(0.0001) }}
+fix             ke_perfil_spike Nanowire ave/chunk 1 1 {{ chunk_nfreq_spike | default(200) }} chunkX c_keAtom &
+                file {{ ke_profile_spike_file | default("ke_perfil_spike.dat") }} title1 "bin ke_atom_spike"
+dump            SPIKE all custom {{ dump_every_spike | default(200) }} {{ dump_spike_pattern | default("dump-Spike.*") }} &
+                id type x y z vx vy vz c_peAtom c_keAtom &
+                c_strAtom[1] c_strAtom[2] c_strAtom[3] &
+                c_strAtom[4] c_strAtom[5] c_strAtom[6]
+dump_modify     SPIKE first yes sort id
+fix             nve_main all nve
+fix             TTM gInner ttm/grid {{ seed_ttm }} &
+                ${Ce_ag} ${rho_e_ag} ${kappa_e_ag} &
+                ${gamma_p_ag} ${gamma_s_ag} ${v0_ag} &
+                ${Nx_ttm} ${Ny_ttm} ${Nz_ttm} &
+                set {{ T_init | default(300.0) }}
+fix             lan_sink gSink langevin {{ T_init | default(300.0) }} {{ T_init | default(300.0) }} {{ lan_sink_tdamp | default(0.1) }} {{ seed_lan_sink }}
+dump            TeGrid all grid {{ dump_every_te | default(500) }} {{ te_grid_pattern | default("Te_grid.*.dump") }} f_TTM:grid:data
+dump_modify     TeGrid first yes
+fix             Spike track temp/rescale 1 {{ T_init | default(300.0) }} ${T_spike} 1.0 1.0
+run             ${spike_steps}
+unfix           Spike
+run             ${capillary_steps}
+write_data      {{ data_post_capillary | default("data.post_capillary") }} nocoeff
+undump          SPIKE
+unfix           ke_perfil_spike
+timestep        {{ ts_cool | default(0.001) }}
+fix             ke_perfil_cool Nanowire ave/chunk 1 1 {{ chunk_nfreq_cool | default(1000) }} chunkX c_keAtom &
+                file {{ ke_profile_cool_file | default("ke_perfil_cool.dat") }} title1 "bin ke_atom_cool"
+dump            COOL all custom {{ dump_every_cool | default(1000) }} {{ dump_cool_pattern | default("dump-Cool.*") }} &
+                id type x y z vx vy vz c_peAtom c_keAtom &
+                c_strAtom[1] c_strAtom[2] c_strAtom[3] &
+                c_strAtom[4] c_strAtom[5] c_strAtom[6]
+dump_modify     COOL first yes sort id
+run             ${cooling_steps}
+undump          COOL
+undump          TeGrid
+unfix           ke_perfil_cool
+unfix           lan_sink
+unfix           TTM
+unfix           nve_main
+fix             nve_final all nve
+fix             lan_final all langevin {{ T_init | default(300.0) }} {{ T_init | default(300.0) }} {{ lan_final_tdamp | default(1.0) }} {{ seed_lan_final }}
+run             {{ final_steps | default(100000) }}
+unfix           lan_final
+unfix           nve_final
+write_data      {{ data_out }} nocoeff

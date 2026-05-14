@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>LAMMPS Workflow — nanowire + TTM</title>
+<style>
+  :root { --bg:#0f172a; --panel:#1e293b; --text:#e2e8f0; --muted:#94a3b8; --accent:#38bdf8; --ok:#4ade80; --warn:#fbbf24; --err:#f87171; --border:#334155; }
+  body { background:var(--bg); color:var(--text); font:14px/1.5 system-ui,sans-serif; margin:0; padding:0; }
+  header { background:var(--panel); padding:14px 20px; border-bottom:1px solid var(--border); display:flex; align-items:center; gap:16px; }
+  header h1 { margin:0; font-size:18px; color:var(--accent); }
+  header .sub { color:var(--muted); font-size:12px; }
+  main { display:grid; grid-template-columns:340px 1fr; min-height:calc(100vh - 50px); }
+  aside { background:var(--panel); border-right:1px solid var(--border); padding:14px; overflow-y:auto; }
+  section { padding:18px; overflow-y:auto; }
+  h2 { font-size:14px; color:var(--muted); text-transform:uppercase; letter-spacing:.05em; margin:0 0 10px; }
+  .card { background:var(--panel); border:1px solid var(--border); border-radius:6px; padding:12px; margin-bottom:8px; cursor:pointer; }
+  .card:hover { border-color:var(--accent); }
+  .card.selected { border-color:var(--accent); background:#1e3a5f; }
+  .card .name { font-weight:600; }
+  .card .meta { color:var(--muted); font-size:12px; margin-top:4px; }
+  button { background:var(--accent); color:#0f172a; border:0; border-radius:4px; padding:8px 14px; font-weight:600; cursor:pointer; }
+  button:hover { background:#7dd3fc; }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  select, input { background:#0f172a; color:var(--text); border:1px solid var(--border); border-radius:4px; padding:6px 8px; font:inherit; }
+  .launcher { background:#0f172a; border:1px solid var(--border); border-radius:6px; padding:12px; margin-bottom:14px; }
+  .launcher label { display:block; color:var(--muted); font-size:12px; margin-top:8px; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  td { padding:4px 8px; border-bottom:1px solid var(--border); vertical-align:top; }
+  td.k { color:var(--muted); white-space:nowrap; width:1%; }
+  td.v { font-family:ui-monospace,monospace; }
+  pre { background:#0f172a; border:1px solid var(--border); border-radius:4px; padding:10px; overflow-x:auto; font-size:12px; max-height:300px; }
+  .badge { display:inline-block; padding:2px 8px; border-radius:10px; font-size:11px; font-weight:600; }
+  .badge.ok { background:rgba(74,222,128,.15); color:var(--ok); }
+  .badge.warn { background:rgba(251,191,36,.15); color:var(--warn); }
+  .badge.err { background:rgba(248,113,113,.15); color:var(--err); }
+  .row { display:flex; gap:8px; align-items:center; }
+  #status { color:var(--muted); font-size:12px; }
+  .tabs { display:flex; gap:2px; margin-bottom:14px; border-bottom:1px solid var(--border); }
+  .tab { padding:8px 14px; cursor:pointer; color:var(--muted); border-bottom:2px solid transparent; }
+  .tab.active { color:var(--accent); border-bottom-color:var(--accent); }
+  .tab-content { display:none; }
+  .tab-content.active { display:block; }
+  .kg-result { background:var(--panel); border:1px solid var(--border); border-radius:6px; padding:10px 12px; margin-bottom:8px; }
+  .kg-result .head { display:flex; align-items:baseline; gap:10px; }
+  .kg-result .name { font-weight:600; color:var(--accent); }
+  .kg-result .score { color:var(--muted); font-size:12px; margin-left:auto; }
+  .kg-result .desc { color:var(--text); margin-top:6px; font-size:13px; }
+  .kg-result .matched { color:var(--ok); font-size:11px; margin-top:4px; }
+  .kg-result .comments { color:var(--muted); margin-top:6px; font-size:12px; font-style:italic; }
+</style>
+</head>
+<body>
+<header>
+  <h1>LAMMPS Workflow</h1>
+  <span class="sub">nanowire + TTM (prep → spike → cooling)</span>
+  <span id="status"></span>
+</header>
+<main>
+  <aside>
+    <div class="launcher">
+      <h2>Lanzar corrida</h2>
+      <label>Parámetros</label>
+      <select id="paramsSelect" style="width:100%"></select>
+      <label>Nombre del run (opcional)</label>
+      <input id="runName" type="text" placeholder="auto" style="width:100%; box-sizing:border-box;">
+      <label>MPI ranks</label>
+      <input id="np" type="number" value="8" min="1" max="16" style="width:80px;">
+      <div style="margin-top:12px">
+        <button id="launchBtn">Lanzar</button>
+      </div>
+      <pre id="launchLog" style="display:none; max-height:140px;"></pre>
+    </div>
+
+    <h2>Corridas</h2>
+    <div id="runsList"></div>
+  </aside>
+
+  <section id="detail">
+    <div class="tabs">
+      <div class="tab active" data-tab="run">Corrida</div>
+      <div class="tab" data-tab="kg">Knowledge Graph</div>
+    </div>
+
+    <div class="tab-content active" id="tab-run">
+      <h2>Detalle</h2>
+      <div id="runDetail"><p style="color:var(--muted)">Seleccioná una corrida o lanzá una nueva.</p></div>
+    </div>
+
+    <div class="tab-content" id="tab-kg">
+      <h2>Recomendador de comandos LAMMPS</h2>
+      <div class="row" style="margin-bottom:14px">
+        <input id="kgQuery" type="text" placeholder='ej. "spike electrónico TTM en nanowire" o "perfil radial de energía cinética"' style="flex:1">
+        <button id="kgBtn">Buscar</button>
+      </div>
+      <div id="kgResults"></div>
+
+      <h2 style="margin-top:24px">Comandos en el KG <span id="kgCount" style="color:var(--muted); font-weight:400"></span></h2>
+      <div id="kgIndex" style="columns:2; column-gap:18px; font-size:13px;"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+const $ = sel => document.querySelector(sel);
+const fmt = v => typeof v === 'number' ? (Math.abs(v) > 100 || Math.abs(v) < 0.01 ? v.toExponential(3) : v.toFixed(4)) : v;
+
+async function fetchJSON(url, opts) {
+  const r = await fetch(url, opts);
+  if (!r.ok) throw new Error(`${url}: ${r.status}`);
+  return await r.json();
+}
+
+async function loadParams() {
+  const { params } = await fetchJSON('/api/params');
+  const sel = $('#paramsSelect');
+  sel.innerHTML = params.map(p => `<option value="${p.file}">${p.name}</option>`).join('');
+}
+
+async function loadRuns(selectName) {
+  const { runs } = await fetchJSON('/api/runs');
+  const list = $('#runsList');
+  if (!runs.length) {
+    list.innerHTML = '<p style="color:var(--muted)">Aún no hay corridas.</p>';
+    return;
+  }
+  list.innerHTML = runs.map(r => {
+    const ok = r.summary && r.summary.physics && r.summary.physics.spike;
+    const badge = ok ? '<span class="badge ok">done</span>' :
+                  r.has_summary ? '<span class="badge warn">partial</span>' :
+                                  '<span class="badge err">no summary</span>';
+    return `<div class="card${selectName===r.name?' selected':''}" data-name="${r.name}">
+      <div class="name">${r.name} ${badge}</div>
+      <div class="meta">${r.modified}</div>
+    </div>`;
+  }).join('');
+  list.querySelectorAll('.card').forEach(c => c.onclick = () => showRun(c.dataset.name));
+}
+
+async function showRun(name) {
+  document.querySelectorAll('.card').forEach(c => c.classList.toggle('selected', c.dataset.name === name));
+  // Switch to "Corrida" tab
+  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === 'run'));
+  document.querySelectorAll('.tab-content').forEach(c => c.classList.toggle('active', c.id === 'tab-run'));
+  const d = await fetchJSON(`/api/runs/${name}`);
+  const phys = d.summary && d.summary.physics || {};
+  const timings = d.summary && d.summary.timings_s || {};
+  const prep = phys.prep || {};
+  const spike = phys.spike || {};
+  const html = `
+    <h2>Corrida: ${name}</h2>
+    <div style="display:grid; grid-template-columns:1fr 1fr; gap:18px">
+      <div>
+        <h2>Timings</h2>
+        <table>
+          <tr><td class="k">render</td><td class="v">${fmt(timings.render)} s</td></tr>
+          <tr><td class="k">run_prep</td><td class="v">${fmt(timings.run_prep)} s</td></tr>
+          <tr><td class="k">run_spike</td><td class="v">${fmt(timings.run_spike)} s</td></tr>
+        </table>
+        <h2 style="margin-top:14px">Física — prep</h2>
+        <table>
+          <tr><td class="k">final T</td><td class="v">${fmt(prep.final_temp_K)} K</td></tr>
+          <tr><td class="k">final pe</td><td class="v">${fmt(prep.final_pe_eV)} eV</td></tr>
+          <tr><td class="k">thermo blocks</td><td class="v">${prep.n_blocks ?? '-'}</td></tr>
+        </table>
+      </div>
+      <div>
+        <h2>Física — spike</h2>
+        <table>
+          <tr><td class="k">max T<sub>track</sub></td><td class="v">${fmt(spike.max_Ttrack_K)} K</td></tr>
+          <tr><td class="k">max v_ke</td><td class="v">${fmt(spike.max_v_ke_max_eV)} eV</td></tr>
+          <tr><td class="k">ke spike peak</td><td class="v">${fmt(spike.ke_spike_peak_eV_per_atom)} eV/atom</td></tr>
+          <tr><td class="k">timesteps (spike)</td><td class="v">${spike.ke_spike_n_timesteps ?? '-'}</td></tr>
+          <tr><td class="k">timesteps (cool)</td><td class="v">${spike.ke_cool_n_timesteps ?? '-'}</td></tr>
+          <tr><td class="k">Te_grid dumps</td><td class="v">${spike.te_grid_n_dumps ?? '-'}</td></tr>
+          <tr><td class="k">Te_grid max</td><td class="v">${fmt(spike.te_grid_max_K)} K</td></tr>
+        </table>
+        <h2 style="margin-top:14px">Dumps</h2>
+        <table>${Object.entries(d.dumps || {}).map(([k,v]) => `<tr><td class="k">${k}</td><td class="v">${v}</td></tr>`).join('') || '<tr><td>-</td></tr>'}</table>
+      </div>
+    </div>
+    ${d.logs ? Object.entries(d.logs).map(([name,info]) => `
+      <h2 style="margin-top:18px">${name} <span style="color:var(--muted); font-weight:400">— ${info.n_lines} líneas · ${(info.size_bytes/1024).toFixed(1)} KB</span></h2>
+      <pre>${info.tail.replace(/</g,'&lt;')}</pre>
+    `).join('') : ''}
+  `;
+  $('#runDetail').innerHTML = html;
+}
+
+document.querySelectorAll('.tab').forEach(t => t.onclick = () => {
+  document.querySelectorAll('.tab').forEach(x => x.classList.toggle('active', x === t));
+  document.querySelectorAll('.tab-content').forEach(c => c.classList.toggle('active', c.id === `tab-${t.dataset.tab}`));
+  if (t.dataset.tab === 'kg' && !$('#kgIndex').dataset.loaded) loadKG();
+});
+
+async function loadKG() {
+  const kg = await fetchJSON('/api/kg');
+  $('#kgCount').textContent = `(${kg.n_nodes} nodos, ${kg.version})`;
+  const bySection = {};
+  kg.nodes.forEach(n => { (bySection[n.section] = bySection[n.section] || []).push(n); });
+  $('#kgIndex').innerHTML = Object.entries(bySection).map(([sec, nodes]) =>
+    `<div style="break-inside:avoid; margin-bottom:10px"><div style="color:var(--muted); font-size:11px; text-transform:uppercase; margin-bottom:4px">${sec}</div>`
+    + nodes.map(n => `<div style="font-family:ui-monospace,monospace">${n.name}</div>`).join('')
+    + `</div>`).join('');
+  $('#kgIndex').dataset.loaded = '1';
+}
+
+async function recommend() {
+  const q = $('#kgQuery').value.trim();
+  if (!q) return;
+  $('#kgBtn').disabled = true;
+  try {
+    const r = await fetchJSON('/api/recommend', {
+      method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({query:q, k:6})
+    });
+    $('#kgResults').innerHTML = r.results.length
+      ? r.results.map(x => `
+        <div class="kg-result">
+          <div class="head">
+            <span class="name">${x.command}</span>
+            <span style="color:var(--muted); font-size:12px">${x.section}</span>
+            <span class="score">score ${x.score}</span>
+          </div>
+          <div class="desc">${(x.description||'').replace(/</g,'&lt;')}</div>
+          <div class="matched">match: ${x.matched_terms.join(', ')}</div>
+          ${x.final_comments ? `<div class="comments">${x.final_comments.replace(/</g,'&lt;')}</div>` : ''}
+        </div>
+      `).join('')
+      : '<p style="color:var(--muted)">Sin resultados.</p>';
+  } catch (e) {
+    $('#kgResults').innerHTML = `<p style="color:var(--err)">${e.message}</p>`;
+  }
+  $('#kgBtn').disabled = false;
+}
+$('#kgBtn').onclick = recommend;
+$('#kgQuery').addEventListener('keydown', e => { if (e.key === 'Enter') recommend(); });
+
+let currentLaunch = null;
+async function launchRun() {
+  const body = {
+    params_file: $('#paramsSelect').value,
+    run_name: $('#runName').value || null,
+    np: parseInt($('#np').value),
+  };
+  $('#launchBtn').disabled = true;
+  $('#launchLog').style.display = 'block';
+  $('#launchLog').textContent = 'lanzando...';
+  try {
+    const r = await fetchJSON('/api/launch', {
+      method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body)
+    });
+    currentLaunch = r.launch_id;
+    $('#status').textContent = `Lanzado ${r.run_name} (pid ${r.pid}, id ${r.launch_id})`;
+    pollLaunch();
+  } catch (e) {
+    $('#launchLog').textContent = 'ERROR: ' + e.message;
+    $('#launchBtn').disabled = false;
+  }
+}
+
+async function pollLaunch() {
+  if (!currentLaunch) return;
+  try {
+    const r = await fetchJSON(`/api/launch/${currentLaunch}/log`);
+    $('#launchLog').textContent = r.log_tail || '(sin output todavía)';
+    $('#launchLog').scrollTop = $('#launchLog').scrollHeight;
+    $('#status').textContent = `${r.run_name}: ${r.status}`;
+    if (r.status === 'running') {
+      setTimeout(pollLaunch, 2000);
+    } else {
+      $('#launchBtn').disabled = false;
+      await loadRuns(r.run_name);
+      if (r.rc === 0) showRun(r.run_name);
+    }
+  } catch (e) {
+    $('#status').textContent = 'error: ' + e.message;
+    $('#launchBtn').disabled = false;
+  }
+}
+
+$('#launchBtn').onclick = launchRun;
+loadParams();
+loadRuns();
+setInterval(loadRuns, 10000);  // refresh runs list every 10s
+</script>
+</body>
+</html>

@@ -1,0 +1,151 @@
+### ============================================================
+### Ag FCC Nanowire - Preparation Script (largo x2.5)
+### Creates bulk -> cuts cylinder -> relaxes -> saves .data
+### ============================================================
+### Geometry:
+###   a0     = 4.09 A  (Foiles, Baskes & Daw 1986)
+###   Radius = 25 A    (diameter = 5 nm)
+###   Length = 245.4 A (60 unit cells = 24.54 nm ~ 25 nm)
+###   Axis   = X, centered at origin: -122.7 to +122.7 A
+###   Vacuum = 30 A padding in y,z around the wire
+###
+### Potential:
+###   Foiles, Baskes & Daw (1986) EAM for Ag
+###   File: Ag_u3.eam  (funcfl format -> pair_style eam)
+### ============================================================
+
+### ============================================================
+### 0. PARAMETERS
+### ============================================================
+
+variable    a0        equal 4.09
+variable    R_wire    equal 25.0
+variable    L_half    equal 122.7
+variable    vac       equal 60.0
+
+variable    box_yz_lo equal -(v_R_wire+v_vac)
+variable    box_yz_hi equal  (v_R_wire+v_vac)
+
+### ============================================================
+### 1. SYSTEM SETUP
+### ============================================================
+
+units           metal
+dimension       3
+boundary        p p p
+atom_style      atomic
+neighbor        0.3 bin
+neigh_modify    every 1 delay 5 check yes
+
+### ============================================================
+### 2. CREATE BOX CENTERED AT ORIGIN
+### ============================================================
+
+lattice         fcc ${a0} orient x 1 0 0 orient y 0 1 0 orient z 0 0 1
+
+region          r_box block -${L_half}    ${L_half} &
+                             ${box_yz_lo} ${box_yz_hi} &
+                             ${box_yz_lo} ${box_yz_hi} &
+                units box
+
+create_box      1 r_box
+
+### ============================================================
+### 3. CREATE ATOMS IN CYLINDER REGION
+### ============================================================
+
+region          r_wire cylinder x 0.0 0.0 ${R_wire} &
+                                 -${L_half} ${L_half} &
+                units box
+
+create_atoms    1 region r_wire
+mass            1 107.868
+
+print "============================================"
+print " Nanowire creado (2.5x largo)"
+print " Atoms: $(atoms)"
+print " Box: Lx=$(lx) A  Ly=$(ly) A  Lz=$(lz) A"
+print " Wire R=25 A  L=245.4 A  Vac=30 A"
+print "============================================"
+
+### ============================================================
+### 4. POTENTIAL
+### ============================================================
+
+pair_style      eam
+pair_coeff      * * Ag_u3.eam
+
+### ============================================================
+### 5. ENERGY MINIMIZATION
+### ============================================================
+
+thermo          200
+thermo_style    custom step atoms temp pe ke etotal press lx
+thermo_modify   norm yes
+
+minimize        1.0e-8 1.0e-10 10000 100000
+reset_timestep  0
+run             0
+
+print "============================================"
+print " Minimization complete"
+print " pe/atom = $(pe) eV/atom"
+print " Reference Ag bulk (Foiles 1986): -2.85 eV/atom"
+print "============================================"
+
+### ============================================================
+### 6. RELAXATION - NVT RAMP 600 K -> 300 K  (20 ps)
+### ============================================================
+
+velocity        all create 600.0 48271 dist gaussian mom yes rot yes
+
+fix             eq1 all nvt temp 600.0 300.0 0.1
+timestep        0.002
+
+thermo          500
+thermo_style    custom step time temp pe ke etotal press lx
+
+run             10000
+unfix           eq1
+
+### ============================================================
+### 7. RELAXATION - NVT HOLD 300 K  (40 ps)
+### ============================================================
+
+fix             eq2 all nvt temp 300.0 300.0 0.1
+run             20000
+unfix           eq2
+
+### ============================================================
+### 8. NVE STABILITY CHECK  (4 ps)
+### ============================================================
+
+fix             nve_check all nve
+timestep        0.001
+run             4000
+unfix           nve_check
+
+print "============================================"
+print " NVE check complete"
+print " Final temperature: $(temp) K  (target: 300 K)"
+print " Final pe/atom:     $(pe) eV/atom"
+print "============================================"
+
+### ============================================================
+### 9. SAVE
+### ============================================================
+
+dump            d_final all custom 1 dump.NW_Ag_largo_relaxed &
+                id type x y z vx vy vz
+dump_modify     d_final sort id
+run             0
+undump          d_final
+
+write_data      data.NW_Ag_largo_relaxed
+
+print "============================================"
+print " PREPARATION COMPLETE"
+print " Output: data.NW_Ag_largo_relaxed"
+print " Atoms:  $(atoms)"
+print " Box:    Lx=$(lx) Ly=$(ly) Lz=$(lz) A"
+print "============================================"

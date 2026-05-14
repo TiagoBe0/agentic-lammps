@@ -1,0 +1,116 @@
+{
+  "_description": "Snapshot exacto de los parámetros usados en la corrida v9_largo. Render con: python -m eng.core.qr_engine_lammps params/nanowire_v9_default.json runs/v9_repro",
+  "potential_path": "scripts_lammps/Ag_u3.eam",
+
+  "shared": {
+    "units": "metal",
+    "boundary": "p p p",
+    "atom_style": "atomic",
+    "pair_style": "eam",
+    "potential_file": "Ag_u3.eam",
+    "mass": 107.868
+  },
+
+  "prep": {
+    "title": "Ag FCC Nanowire - Preparation Script (largo x2.5)",
+    "potential_comment": "Foiles, Baskes & Daw (1986) EAM for Ag",
+    "pe_ref_comment": "-2.85 eV/atom",
+
+    "a0": 4.09,
+    "R_wire": 25.0,
+    "L_half": 122.7,
+    "vac": 60.0,
+
+    "neighbor_skin": 0.3,
+    "lattice": "fcc",
+
+    "thermo_min": 200,
+    "min_etol": "1.0e-8",
+    "min_ftol": "1.0e-10",
+    "min_maxiter": 10000,
+    "min_maxeval": 100000,
+
+    "ramp_T_hi": 600.0,
+    "ramp_T_lo": 300.0,
+    "nvt_tdamp": 0.1,
+    "seed_velocity": 48271,
+    "ts_equil": 0.002,
+    "thermo_run": 500,
+    "ramp_steps": 10000,
+    "hold_steps": 20000,
+
+    "ts_nve_check": 0.001,
+    "nve_check_steps": 4000,
+
+    "dump_name": "dump.NW_Ag_largo_relaxed",
+    "data_out": "data.NW_Ag_largo_relaxed"
+  },
+
+  "spike": {
+    "ts_init": 0.001,
+
+    "R_wire": 25.0,
+    "track_radius": 30.0,
+    "sink_thick": 15.0,
+
+    "T_spike": 5650.0,
+    "spike_steps": 1000,
+
+    "Ce_ag": "1.73e-4",
+    "rho_e_ag": 0.0586,
+    "kappa_e_ag": 0.2684,
+    "gamma_p_ag": 5.0,
+    "gamma_s_ag": 0.0,
+    "v0_ag": 0.0,
+
+    "Nx_ttm": 56,
+    "Ny_ttm": 40,
+    "Nz_ttm": 40,
+
+    "capillary_steps": 60000,
+    "cooling_steps": 200000,
+
+    "data_in": "data.NW_Ag_largo_relaxed",
+
+    "chunk_bin_width": 2.0,
+    "thermo_every": 500,
+
+    "min_etol": "1e-10",
+    "min_ftol": "1e-10",
+    "min_maxiter": 10000,
+    "min_maxeval": 100000,
+
+    "T_init": 300.0,
+    "seed_velocity": 12345,
+    "lan_eq_tdamp": 1.0,
+    "seed_lan_eq": 48279,
+    "equil_steps": 20000,
+
+    "ts_spike": 0.0001,
+    "chunk_nfreq_spike": 200,
+    "ke_profile_spike_file": "ke_perfil_spike_v9largo.dat",
+    "dump_every_spike": 200,
+    "dump_spike_pattern": "dump-Spike_v9largo.*",
+
+    "seed_ttm": 699489,
+    "lan_sink_tdamp": 0.1,
+    "seed_lan_sink": 918273,
+
+    "dump_every_te": 500,
+    "te_grid_pattern": "Te_grid_v9largo.*.dump",
+
+    "data_post_capillary": "data.post_capillary_v9largo",
+
+    "ts_cool": 0.001,
+    "chunk_nfreq_cool": 1000,
+    "ke_profile_cool_file": "ke_perfil_cool_v9largo.dat",
+    "dump_every_cool": 1000,
+    "dump_cool_pattern": "dump-Cool_v9largo.*",
+
+    "lan_final_tdamp": 1.0,
+    "seed_lan_final": 555555,
+    "final_steps": 100000,
+
+    "data_out": "data.nanowire_largo_final_v9"
+  }
+}

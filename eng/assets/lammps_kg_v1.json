@@ -1,0 +1,395 @@
+{
+  "_schema": {
+    "description": "LAMMPS Knowledge Graph v1 — comandos cubiertos por el workflow nanowire+TTM. Esquema adaptado del KG de QE (knowledge_graph_schema.md). Cada nodo describe un comando LAMMPS o un sub-estilo. Las claves 'connections' enumeran nodos relacionados (otros comandos que se usan junto), 'conditions' enumera criterios en lenguaje natural que activan el nodo en el recomendador.",
+    "version": "v1",
+    "scope": "Comandos usados por templates_lammps/in.prep_nanowire.j2 y templates_lammps/in.ttm_spike.j2",
+    "schema_for_command": ["Command_Name","Section","Value_Type","Default_Values","Description","Options","Required_or_Optional","Usage_Conditions","Relationships","connections","conditions","Final_comments"]
+  },
+  "nodes": [
+    {
+      "Command_Name": "units",
+      "Section": "Setup",
+      "Value_Type": "string (one of: lj, real, metal, si, cgs, electron, micro, nano)",
+      "Default_Values": "lj",
+      "Description": "Define the system of units used for the entire simulation. Sets length, time, mass, energy, pressure, charge, temperature units.",
+      "Options": ["lj","real","metal","si","cgs","electron","micro","nano"],
+      "Required_or_Optional": "Required (must be the first command before atoms exist)",
+      "Usage_Conditions": "metal units recommended for metallic systems with EAM/MEAM (eV, A, ps, K, bar).",
+      "Relationships": ["atom_style","timestep","pair_style"],
+      "connections": ["atom_style","timestep","pair_style"],
+      "conditions": ["sistema metálico","EAM","Ag","Cu","Au","metal","nanowire metálico"],
+      "Final_comments": "Para Ag/EAM (Foiles 1986) usar 'metal'."
+    },
+    {
+      "Command_Name": "dimension",
+      "Section": "Setup",
+      "Value_Type": "int (2 or 3)",
+      "Default_Values": "3",
+      "Description": "Dimensionality of the simulation.",
+      "Required_or_Optional": "Optional",
+      "Relationships": ["boundary"],
+      "connections": ["boundary"],
+      "conditions": ["3D","2D"]
+    },
+    {
+      "Command_Name": "boundary",
+      "Section": "Setup",
+      "Value_Type": "3x string in {p, f, s, m}",
+      "Default_Values": "p p p",
+      "Description": "Boundary conditions for each of x,y,z. p=periodic, f=fixed, s=shrink-wrapped, m=shrink-wrapped with minimum extent.",
+      "Required_or_Optional": "Optional",
+      "Relationships": ["region","create_box"],
+      "connections": ["region","create_box"],
+      "conditions": ["periódico","aislado","vacío","slab","nanowire"],
+      "Final_comments": "Nanowires aislados se modelan con 'p p p' + suficiente vacío en las direcciones transversales (≥3x radius)."
+    },
+    {
+      "Command_Name": "atom_style",
+      "Section": "Setup",
+      "Value_Type": "string (atomic, charge, molecular, full, ...)",
+      "Default_Values": "atomic",
+      "Description": "Per-atom attributes stored. 'atomic' = only id, type, x, v; 'charge' adds q; 'molecular' adds bonds; 'full' = molecular + charge.",
+      "Required_or_Optional": "Required",
+      "Relationships": ["pair_style","read_data"],
+      "connections": ["pair_style","read_data"],
+      "conditions": ["EAM","metal puro","sin enlaces","sin cargas"]
+    },
+    {
+      "Command_Name": "neighbor",
+      "Section": "Setup",
+      "Value_Type": "float skin + string (bin, nsq, multi)",
+      "Default_Values": "skin=0.3 (metal), style=bin",
+      "Description": "Sets neighbor list skin distance and binning style.",
+      "Relationships": ["neigh_modify","pair_style"],
+      "connections": ["neigh_modify","pair_style"],
+      "conditions": ["EAM corto alcance","verlet","performance"]
+    },
+    {
+      "Command_Name": "neigh_modify",
+      "Section": "Setup",
+      "Value_Type": "key/value pairs (every N, delay N, check yes/no, ...)",
+      "Default_Values": "every 1 delay 10 check yes",
+      "Description": "Tune neighbor list rebuilds. 'every 1 delay 5 check yes' is a safe default for active dynamics.",
+      "Relationships": ["neighbor","pair_style"],
+      "connections": ["neighbor"],
+      "conditions": ["dinámica rápida","spike térmico","átomos con grandes velocidades"]
+    },
+    {
+      "Command_Name": "lattice",
+      "Section": "Geometry",
+      "Value_Type": "style (fcc/bcc/hcp/...) + spacing + orient ...",
+      "Default_Values": "none",
+      "Description": "Defines a Bravais lattice used by create_atoms / region as units = lattice.",
+      "Options": ["fcc","bcc","hcp","sc","diamond","custom"],
+      "Relationships": ["create_atoms","region"],
+      "connections": ["create_atoms","region"],
+      "conditions": ["FCC","metal","Ag","Cu","Au","cristal cúbico"],
+      "Final_comments": "Ag: a0 = 4.09 A (FCC, Foiles 1986)."
+    },
+    {
+      "Command_Name": "region",
+      "Section": "Geometry",
+      "Value_Type": "ID + style (block/cylinder/sphere/...) + args + [units box|lattice]",
+      "Default_Values": "units lattice",
+      "Description": "Define a named geometric region used by create_box/create_atoms/group.",
+      "Options": ["block","cylinder","sphere","prism","cone","intersect","union"],
+      "Relationships": ["create_box","create_atoms","group","fix"],
+      "connections": ["create_box","create_atoms","group"],
+      "conditions": ["nanowire","cilindro","caja","traza","sink","geometría compleja"],
+      "Final_comments": "Para nanowire cilíndrico: 'region rNW cylinder x 0 0 R xlo xhi units box'."
+    },
+    {
+      "Command_Name": "create_box",
+      "Section": "Geometry",
+      "Value_Type": "int Ntypes + region-ID",
+      "Description": "Create the simulation box from a region with N atom types.",
+      "Relationships": ["region","create_atoms","read_data"],
+      "connections": ["region","create_atoms"],
+      "conditions": ["empezar desde cero","sin data file"]
+    },
+    {
+      "Command_Name": "create_atoms",
+      "Section": "Geometry",
+      "Value_Type": "type-id + style (box, region, single, random)",
+      "Description": "Place atoms in the box. With 'region rWire' fills only that region using the current lattice.",
+      "Relationships": ["lattice","region","mass"],
+      "connections": ["lattice","region","mass"],
+      "conditions": ["construir geometría","sin data file"]
+    },
+    {
+      "Command_Name": "mass",
+      "Section": "Setup",
+      "Value_Type": "type-id + float (mass)",
+      "Description": "Atomic mass per type. Required if create_atoms is used (no data file).",
+      "Relationships": ["atom_style","pair_style"],
+      "connections": ["atom_style"],
+      "conditions": ["Ag 107.868","Cu 63.546","Au 196.967"]
+    },
+    {
+      "Command_Name": "read_data",
+      "Section": "Setup",
+      "Value_Type": "filename",
+      "Description": "Read a previously-written data file: atoms, types, box, masses, velocities.",
+      "Relationships": ["write_data","pair_coeff"],
+      "connections": ["write_data","pair_coeff"],
+      "conditions": ["restart","reanudar","chain prep -> spike","data file existe"]
+    },
+    {
+      "Command_Name": "write_data",
+      "Section": "Output",
+      "Value_Type": "filename [nocoeff]",
+      "Description": "Write current configuration to a data file (re-readable with read_data).",
+      "Relationships": ["read_data"],
+      "connections": ["read_data"],
+      "conditions": ["checkpoint","encadenar etapas"]
+    },
+    {
+      "Command_Name": "pair_style",
+      "Section": "Force field",
+      "Value_Type": "style + args",
+      "Default_Values": "none",
+      "Description": "Choose interatomic potential family.",
+      "Options": ["eam","eam/alloy","eam/fs","meam","tersoff","reax/c","lj/cut","morse","sw"],
+      "Relationships": ["pair_coeff","atom_style","mass"],
+      "connections": ["pair_coeff","mass"],
+      "conditions": ["EAM","metal","Foiles 1986","Ag","alloy"],
+      "Final_comments": "Foiles Ag_u3.eam = funcfl format -> use 'pair_style eam' (no /alloy)."
+    },
+    {
+      "Command_Name": "pair_coeff",
+      "Section": "Force field",
+      "Value_Type": "i j filename",
+      "Description": "Bind a potential file to atom-type pairs. '* *' applies to all.",
+      "Relationships": ["pair_style"],
+      "connections": ["pair_style"],
+      "conditions": ["potencial EAM","Ag_u3.eam"]
+    },
+    {
+      "Command_Name": "timestep",
+      "Section": "Time integration",
+      "Value_Type": "float (time units)",
+      "Default_Values": "depends on units (0.005 for metal)",
+      "Description": "Integration step.",
+      "Relationships": ["fix nve","fix nvt","run"],
+      "connections": ["fix"],
+      "conditions": ["spike térmico → 1e-4 ps","relajación → 1e-3 ps","equilibración suave → 2e-3 ps"],
+      "Final_comments": "Reducir a 0.0001 ps durante eventos de alta energía (spike) para estabilidad numérica."
+    },
+    {
+      "Command_Name": "velocity",
+      "Section": "Time integration",
+      "Value_Type": "group + style (create T seed | set vx vy vz | scale T)",
+      "Description": "Initialize or modify atom velocities. 'create T seed dist gaussian' samples Maxwell-Boltzmann.",
+      "Relationships": ["fix nvt","fix nve"],
+      "connections": ["fix"],
+      "conditions": ["inicializar temperatura","seed reproducible"]
+    },
+    {
+      "Command_Name": "minimize",
+      "Section": "Energy minimization",
+      "Value_Type": "etol ftol maxiter maxeval",
+      "Description": "Energy minimization (CG by default). Use 1e-8/1e-10 for tight relaxation.",
+      "Relationships": ["fix box/relax"],
+      "connections": ["fix box/relax"],
+      "conditions": ["relajación inicial","estructura óptima","antes de dinámica"]
+    },
+    {
+      "Command_Name": "run",
+      "Section": "Time integration",
+      "Value_Type": "int Nsteps",
+      "Description": "Run dynamics for Nsteps timesteps with currently active fixes.",
+      "Relationships": ["fix","timestep","thermo"],
+      "connections": ["fix","timestep"],
+      "conditions": ["evolución temporal","spike","cooling","equilibración"]
+    },
+    {
+      "Command_Name": "fix nve",
+      "Section": "Time integration",
+      "Value_Type": "group",
+      "Description": "Constant-NVE (microcanonical) time integration. Use during spike (energy must be conserved while TTM exchanges with electrons).",
+      "Relationships": ["fix langevin","fix ttm/grid","run"],
+      "connections": ["fix langevin","fix ttm/grid"],
+      "conditions": ["microcanónico","spike + TTM","conservar energía"]
+    },
+    {
+      "Command_Name": "fix nvt",
+      "Section": "Time integration",
+      "Value_Type": "group temp Tstart Tstop Tdamp",
+      "Description": "Nose-Hoover NVT (canonical). Good for thermal equilibration ramps.",
+      "Relationships": ["velocity","fix nve"],
+      "connections": ["velocity"],
+      "conditions": ["equilibración","ramp 600->300 K","mantener temperatura"],
+      "Final_comments": "Tdamp típico = 100 * timestep (e.g. 0.1 ps con dt=0.002)."
+    },
+    {
+      "Command_Name": "fix langevin",
+      "Section": "Time integration",
+      "Value_Type": "group Tstart Tstop Tdamp seed",
+      "Description": "Langevin thermostat (stochastic). Often combined with fix nve to make a NVT ensemble (useful in TTM with explicit electron-phonon coupling).",
+      "Relationships": ["fix nve","fix ttm/grid"],
+      "connections": ["fix nve","fix ttm/grid"],
+      "conditions": ["sink térmico","reservorio","TTM","extracción de calor en los bordes"]
+    },
+    {
+      "Command_Name": "fix box/relax",
+      "Section": "Energy minimization",
+      "Value_Type": "group keyword args (e.g. x 0.0)",
+      "Description": "Relax simulation box during a subsequent minimize (allows lattice parameter to adjust).",
+      "Relationships": ["minimize"],
+      "connections": ["minimize"],
+      "conditions": ["relajar dimensión x","nanowire libre de tensión axial"]
+    },
+    {
+      "Command_Name": "fix ttm/grid",
+      "Section": "Two-temperature model",
+      "Value_Type": "group seed Ce rho_e kappa_e gamma_p gamma_s v0 Nx Ny Nz set Te0",
+      "Default_Values": "—",
+      "Description": "Two-temperature model on a 3D grid: tracks an electronic temperature Te(x,y,z,t) that exchanges energy with the ionic system via electron-phonon coupling (gamma_p) and diffuses with thermal conductivity kappa_e and electronic heat capacity rho_e*Ce. Used to model swift heavy ion tracks, fs-laser ablation, radiation damage.",
+      "Options": [
+        "set <T>: initialize Te uniformly",
+        "infile <file>: read Te field from file"
+      ],
+      "Required_or_Optional": "Optional but central for ion-track / fs-laser simulations",
+      "Usage_Conditions": "Requires EXTRA-FIX package; outputs accessible via 'dump grid f_TTM:grid:data'. Must be combined with fix nve on the same group.",
+      "Relationships": ["fix nve","fix langevin","dump grid"],
+      "connections": ["fix nve","fix langevin","dump grid"],
+      "conditions": ["spike electrónico","traza de ion","swift heavy ion","fs-laser","radiation damage","TTM","electron-phonon"],
+      "Final_comments": "Parámetros típicos para Ag (Lin et al, Ivanov-Zhigilei): Ce=1.73e-4 eV/(K·A^3·atom), rho_e=0.0586 atoms/A^3, kappa_e=0.2684 eV/(ps·A·K), gamma_p=5.0 eV·ps/A^2, gamma_s=0, v0=0. Grid resolution: ~1-2 A per cell typically. Issue conocido: shutdown segfault en builds conda-forge LAMMPS 2025.x + OpenMPI 5.x (no afecta la física, los outputs son válidos)."
+    },
+    {
+      "Command_Name": "fix temp/rescale",
+      "Section": "Time integration",
+      "Value_Type": "group N Tstart Tstop window fraction",
+      "Description": "Force a group's temperature to a target by velocity rescaling. Used to inject the energy spike on the track region.",
+      "Relationships": ["fix ttm/grid","group"],
+      "connections": ["fix ttm/grid","group"],
+      "conditions": ["spike instantáneo","calentar región"]
+    },
+    {
+      "Command_Name": "fix ave/chunk",
+      "Section": "Analysis",
+      "Value_Type": "group Nevery Nrepeat Nfreq chunk-ID values ... file <name>",
+      "Description": "Time-average per-atom values over spatial chunks (1D/2D/3D bins). Writes a multi-block ASCII file.",
+      "Relationships": ["compute chunk/atom","compute ke/atom","compute pe/atom"],
+      "connections": ["compute chunk/atom"],
+      "conditions": ["perfil radial","perfil axial","ke vs x","temperatura local"]
+    },
+    {
+      "Command_Name": "compute pe/atom",
+      "Section": "Analysis",
+      "Value_Type": "all (or group)",
+      "Description": "Per-atom potential energy from the active pair_style (and bonds if applicable).",
+      "Relationships": ["pair_style","dump custom"],
+      "connections": ["pair_style","dump custom"],
+      "conditions": ["energía local","dump por átomo"]
+    },
+    {
+      "Command_Name": "compute ke/atom",
+      "Section": "Analysis",
+      "Value_Type": "all (or group)",
+      "Description": "Per-atom kinetic energy (1/2 m v^2).",
+      "Relationships": ["dump custom","fix ave/chunk"],
+      "connections": ["dump custom","fix ave/chunk"],
+      "conditions": ["temperatura local","spike","perfil radial de energía"]
+    },
+    {
+      "Command_Name": "compute stress/atom",
+      "Section": "Analysis",
+      "Value_Type": "group temp-compute keywords",
+      "Description": "Per-atom virial stress tensor (6 components). Used to compute local pressure / Mises.",
+      "Relationships": ["dump custom"],
+      "connections": ["dump custom"],
+      "conditions": ["estrés local","mecánica","tensiones"]
+    },
+    {
+      "Command_Name": "compute chunk/atom",
+      "Section": "Analysis",
+      "Value_Type": "ID group style (bin/1d, bin/2d, bin/3d) args",
+      "Description": "Assign atoms to spatial chunks (bins). Output is fed into fix ave/chunk to build 1D/2D profiles.",
+      "Relationships": ["fix ave/chunk"],
+      "connections": ["fix ave/chunk"],
+      "conditions": ["perfil 1D","bins espaciales","x-axis","z-axis"]
+    },
+    {
+      "Command_Name": "compute reduce",
+      "Section": "Analysis",
+      "Value_Type": "group mode (min/max/sum/ave) input(s)",
+      "Description": "Reduce per-atom or local values across all atoms (e.g. max ke/atom over time).",
+      "Relationships": ["compute ke/atom","thermo_style"],
+      "connections": ["compute ke/atom"],
+      "conditions": ["máximo de ke","detección de eventos extremos"]
+    },
+    {
+      "Command_Name": "thermo",
+      "Section": "Output",
+      "Value_Type": "int Nsteps",
+      "Description": "Frequency of thermodynamic output to log file.",
+      "Relationships": ["thermo_style","thermo_modify"],
+      "connections": ["thermo_style"],
+      "conditions": ["resolución temporal del log"]
+    },
+    {
+      "Command_Name": "thermo_style",
+      "Section": "Output",
+      "Value_Type": "style + columns (custom step time temp ...)",
+      "Description": "Choose the columns of the log thermo output. 'custom' lets you mix builtins and computes/variables (c_*, v_*).",
+      "Relationships": ["thermo","compute","variable"],
+      "connections": ["thermo","compute"],
+      "conditions": ["monitorear T por grupo","seguir múltiples temperaturas (track, nw, sink)"]
+    },
+    {
+      "Command_Name": "thermo_modify",
+      "Section": "Output",
+      "Value_Type": "key/value pairs (norm yes|no, lost warn|error|ignore, ...)",
+      "Description": "Modify behavior of the thermo output.",
+      "Relationships": ["thermo_style"],
+      "connections": ["thermo_style"],
+      "conditions": ["pe por átomo","tolerar átomos perdidos"]
+    },
+    {
+      "Command_Name": "dump custom",
+      "Section": "Output",
+      "Value_Type": "ID group N filename id type x y z [vx vy vz] [c_* v_* f_*]",
+      "Description": "Per-atom snapshot to disk every N steps. Use computes (c_peAtom, c_keAtom, c_strAtom[*]) as columns for analysis.",
+      "Relationships": ["compute","dump_modify"],
+      "connections": ["compute","dump_modify"],
+      "conditions": ["trayectoria","análisis offline","visualización OVITO"]
+    },
+    {
+      "Command_Name": "dump grid",
+      "Section": "Output",
+      "Value_Type": "ID group N filename f_FIX:grid:FIELD",
+      "Description": "Dump a fix-defined grid field. Used to extract the electronic temperature Te(x,y,z,t) from fix ttm/grid.",
+      "Relationships": ["fix ttm/grid","dump_modify"],
+      "connections": ["fix ttm/grid"],
+      "conditions": ["Te grid","TTM output","mapas 3D"]
+    },
+    {
+      "Command_Name": "dump_modify",
+      "Section": "Output",
+      "Value_Type": "ID + key/value pairs (sort id, first yes/no, format ..., ...)",
+      "Description": "Tune dump behavior: sort atoms, include first frame, format strings.",
+      "Relationships": ["dump custom","dump grid"],
+      "connections": ["dump custom","dump grid"],
+      "conditions": ["orden reproducible","dump del frame inicial"]
+    },
+    {
+      "Command_Name": "variable",
+      "Section": "Setup",
+      "Value_Type": "name + style (equal/atom/string/index) + expression",
+      "Description": "Define named scalar/vector/atom variables (parameters, derived quantities, references to computes).",
+      "Relationships": ["thermo_style","fix"],
+      "connections": ["thermo_style"],
+      "conditions": ["parametrizar","registro de computes"]
+    },
+    {
+      "Command_Name": "group",
+      "Section": "Geometry",
+      "Value_Type": "name + style (region/type/union/subtract/intersect) + args",
+      "Description": "Define named subsets of atoms used by fixes/computes/dumps.",
+      "Relationships": ["region","fix","compute","dump"],
+      "connections": ["region","fix","compute"],
+      "conditions": ["track","sink","nanowire","subconjunto","split de roles"]
+    }
+  ]
+}

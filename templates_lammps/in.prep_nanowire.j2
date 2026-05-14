@@ -1,0 +1,151 @@
+### ============================================================
+### {{ title | default("Ag FCC Nanowire - Preparation Script") }}
+### Creates bulk -> cuts cylinder -> relaxes -> saves .data
+### ============================================================
+### Geometry:
+###   a0     = {{ a0 }} A
+###   Radius = {{ R_wire }} A
+###   L_half = {{ L_half }} A   (total length = {{ "%.1f"|format(L_half * 2) }} A)
+###   Axis   = X, centered at origin
+###   Vacuum = {{ vac }} A padding in y,z around the wire
+###
+### Potential:
+###   {{ potential_comment | default("Foiles, Baskes & Daw (1986) EAM for Ag") }}
+###   File: {{ potential_file }}  (pair_style {{ pair_style }})
+### ============================================================
+
+### ============================================================
+### 0. PARAMETERS
+### ============================================================
+
+variable    a0        equal {{ a0 }}
+variable    R_wire    equal {{ R_wire }}
+variable    L_half    equal {{ L_half }}
+variable    vac       equal {{ vac }}
+
+variable    box_yz_lo equal -(v_R_wire+v_vac)
+variable    box_yz_hi equal  (v_R_wire+v_vac)
+
+### ============================================================
+### 1. SYSTEM SETUP
+### ============================================================
+
+units           {{ units | default("metal") }}
+dimension       3
+boundary        {{ boundary | default("p p p") }}
+atom_style      {{ atom_style | default("atomic") }}
+neighbor        {{ neighbor_skin | default(0.3) }} bin
+neigh_modify    every 1 delay 5 check yes
+
+### ============================================================
+### 2. CREATE BOX CENTERED AT ORIGIN
+### ============================================================
+
+lattice         {{ lattice | default("fcc") }} ${a0} orient x 1 0 0 orient y 0 1 0 orient z 0 0 1
+
+region          r_box block -${L_half}    ${L_half} &
+                             ${box_yz_lo} ${box_yz_hi} &
+                             ${box_yz_lo} ${box_yz_hi} &
+                units box
+
+create_box      1 r_box
+
+### ============================================================
+### 3. CREATE ATOMS IN CYLINDER REGION
+### ============================================================
+
+region          r_wire cylinder x 0.0 0.0 ${R_wire} &
+                                 -${L_half} ${L_half} &
+                units box
+
+create_atoms    1 region r_wire
+mass            1 {{ mass }}
+
+print "============================================"
+print " Nanowire created"
+print " Atoms: $(atoms)"
+print " Box: Lx=$(lx) A  Ly=$(ly) A  Lz=$(lz) A"
+print " Wire R=${R_wire} A  L_half=${L_half} A  Vac=${vac} A"
+print "============================================"
+
+### ============================================================
+### 4. POTENTIAL
+### ============================================================
+
+pair_style      {{ pair_style | default("eam") }}
+pair_coeff      * * {{ potential_file }}
+
+### ============================================================
+### 5. ENERGY MINIMIZATION
+### ============================================================
+
+thermo          {{ thermo_min | default(200) }}
+thermo_style    custom step atoms temp pe ke etotal press lx
+thermo_modify   norm yes
+
+minimize        {{ min_etol | default("1.0e-8") }} {{ min_ftol | default("1.0e-10") }} {{ min_maxiter | default(10000) }} {{ min_maxeval | default(100000) }}
+reset_timestep  0
+run             0
+
+print "============================================"
+print " Minimization complete"
+print " pe/atom = $(pe) eV/atom"
+print " Reference (e.g. Foiles 1986 Ag): {{ pe_ref_comment | default('-2.85 eV/atom') }}"
+print "============================================"
+
+### ============================================================
+### 6. RELAXATION - NVT RAMP {{ ramp_T_hi }} K -> {{ ramp_T_lo }} K
+### ============================================================
+
+velocity        all create {{ ramp_T_hi }} {{ seed_velocity }} dist gaussian mom yes rot yes
+
+fix             eq1 all nvt temp {{ ramp_T_hi }} {{ ramp_T_lo }} {{ nvt_tdamp | default(0.1) }}
+timestep        {{ ts_equil | default(0.002) }}
+
+thermo          {{ thermo_run | default(500) }}
+thermo_style    custom step time temp pe ke etotal press lx
+
+run             {{ ramp_steps }}
+unfix           eq1
+
+### ============================================================
+### 7. RELAXATION - NVT HOLD {{ ramp_T_lo }} K
+### ============================================================
+
+fix             eq2 all nvt temp {{ ramp_T_lo }} {{ ramp_T_lo }} {{ nvt_tdamp | default(0.1) }}
+run             {{ hold_steps }}
+unfix           eq2
+
+### ============================================================
+### 8. NVE STABILITY CHECK
+### ============================================================
+
+fix             nve_check all nve
+timestep        {{ ts_nve_check | default(0.001) }}
+run             {{ nve_check_steps }}
+unfix           nve_check
+
+print "============================================"
+print " NVE check complete"
+print " Final temperature: $(temp) K  (target: {{ ramp_T_lo }} K)"
+print " Final pe/atom:     $(pe) eV/atom"
+print "============================================"
+
+### ============================================================
+### 9. SAVE
+### ============================================================
+
+dump            d_final all custom 1 {{ dump_name }} &
+                id type x y z vx vy vz
+dump_modify     d_final sort id
+run             0
+undump          d_final
+
+write_data      {{ data_out }}
+
+print "============================================"
+print " PREPARATION COMPLETE"
+print " Output: {{ data_out }}"
+print " Atoms:  $(atoms)"
+print " Box:    Lx=$(lx) Ly=$(ly) Lz=$(lz) A"
+print "============================================"

@@ -1,0 +1,131 @@
+units           metal
+dimension       3
+boundary        p p p
+atom_style      atomic
+timestep        0.001
+variable        R_wire        equal 25.0
+variable        track_radius  equal 30.0
+variable        sink_thick    equal 15.0
+variable        T_spike       equal 5650.0
+variable        spike_steps   equal 1000
+variable        Ce_ag       equal 1.73e-4
+variable        rho_e_ag    equal 0.0586
+variable        kappa_e_ag  equal 0.2684
+variable        gamma_p_ag  equal 5.0
+variable        gamma_s_ag  equal 0.0
+variable        v0_ag       equal 0.0
+variable        Nx_ttm equal 56
+variable        Ny_ttm equal 40
+variable        Nz_ttm equal 40
+variable        capillary_steps equal 60000
+variable        cooling_steps   equal 200000
+read_data       data.nanowire_largo_final_v9
+mass            1 107.868
+run             0
+variable        xlo_box   equal xlo
+variable        xhi_box   equal xhi
+variable        ylo_box   equal ylo
+variable        yhi_box   equal yhi
+variable        zlo_box   equal zlo
+variable        zhi_box   equal zhi
+variable        xlo_int   equal v_xlo_box+v_sink_thick
+variable        xhi_int   equal v_xhi_box-v_sink_thick
+region          rTraza   cylinder z 0.0 0.0 ${track_radius} INF INF units box
+group           track    region rTraza
+region          rNW      cylinder x 0.0 0.0 ${R_wire} EDGE EDGE side in units box
+group           Nanowire region rNW
+region          rSinkL   block ${xlo_box} ${xlo_int} ${ylo_box} ${yhi_box} ${zlo_box} ${zhi_box} units box
+region          rSinkR   block ${xhi_int} ${xhi_box} ${ylo_box} ${yhi_box} ${zlo_box} ${zhi_box} units box
+group           sinkL    region rSinkL
+group           sinkR    region rSinkR
+group           gSink    union  sinkL sinkR
+group           gInner   subtract all gSink
+group           track_in_sink intersect track gSink
+variable        n_track_sink equal count(track_in_sink)
+variable        n_total       equal count(all)
+variable        n_nanowire    equal count(Nanowire)
+variable        n_track       equal count(track)
+variable        n_sink        equal count(gSink)
+variable        n_inner       equal count(gInner)
+pair_style      eam
+pair_coeff      * * Ag_u3.eam
+compute         peAtom        all pe/atom
+compute         keAtom        all ke/atom
+compute         strAtom       all stress/atom NULL virial
+compute         Ttrack        track    temp
+compute         Tnw           Nanowire temp
+compute         Tinner        gInner   temp
+compute         Tsink         gSink    temp
+compute         chunkX        Nanowire chunk/atom bin/1d x lower 2.0 units box
+compute         ke_max_reduce all reduce max c_keAtom
+variable        ke_max        equal c_ke_max_reduce
+variable        v_step  equal "step"
+variable        v_time  equal "time"
+variable        v_T     equal "temp"
+variable        v_Tnw   equal c_Tnw
+variable        v_Ttr   equal c_Ttrack
+variable        v_Tin   equal c_Tinner
+variable        v_Tsk   equal c_Tsink
+variable        v_Etot  equal "etotal"
+thermo          500
+thermo_style    custom step time temp c_Tnw c_Ttrack c_Tinner c_Tsink v_ke_max pe ke etotal press
+thermo_modify   norm yes lost warn
+reset_timestep  0
+timestep        0.001
+minimize        1e-10 1e-10 10000 100000
+fix             BoxVol all box/relax x 0.0
+minimize        1e-10 1e-10 10000 100000
+unfix           BoxVol
+minimize        1e-10 1e-10 10000 100000
+velocity        all create 300.0 12345 mom yes rot yes dist gaussian
+fix             nve_eq  all nve
+fix             lan_eq  all langevin 300.0 300.0 1.0 48279
+run             20000
+unfix           lan_eq
+unfix           nve_eq
+reset_timestep  0
+timestep        0.0001
+fix             ke_perfil_spike Nanowire ave/chunk 1 1 200 chunkX c_keAtom &
+                file ke_perfil_spike_v9largo.dat title1 "bin ke_atom_spike"
+dump            SPIKE all custom 200 dump-Spike_v9largo.* &
+                id type x y z vx vy vz c_peAtom c_keAtom &
+                c_strAtom[1] c_strAtom[2] c_strAtom[3] &
+                c_strAtom[4] c_strAtom[5] c_strAtom[6]
+dump_modify     SPIKE first yes sort id
+fix             nve_main all nve
+fix             TTM gInner ttm/grid 699489 &
+                ${Ce_ag} ${rho_e_ag} ${kappa_e_ag} &
+                ${gamma_p_ag} ${gamma_s_ag} ${v0_ag} &
+                ${Nx_ttm} ${Ny_ttm} ${Nz_ttm} &
+                set 300.0
+fix             lan_sink gSink langevin 300.0 300.0 0.1 918273
+dump            TeGrid all grid 500 Te_grid_v9largo.*.dump f_TTM:grid:data
+dump_modify     TeGrid first yes
+fix             Spike track temp/rescale 1 300.0 ${T_spike} 1.0 1.0
+run             ${spike_steps}
+unfix           Spike
+run             ${capillary_steps}
+write_data      data.post_capillary_v9largo nocoeff
+undump          SPIKE
+unfix           ke_perfil_spike
+timestep        0.001
+fix             ke_perfil_cool Nanowire ave/chunk 1 1 1000 chunkX c_keAtom &
+                file ke_perfil_cool_v9largo.dat title1 "bin ke_atom_cool"
+dump            COOL all custom 1000 dump-Cool_v9largo.* &
+                id type x y z vx vy vz c_peAtom c_keAtom &
+                c_strAtom[1] c_strAtom[2] c_strAtom[3] &
+                c_strAtom[4] c_strAtom[5] c_strAtom[6]
+dump_modify     COOL first yes sort id
+run             ${cooling_steps}
+undump          COOL
+undump          TeGrid
+unfix           ke_perfil_cool
+unfix           lan_sink
+unfix           TTM
+unfix           nve_main
+fix             nve_final all nve
+fix             lan_final all langevin 300.0 300.0 1.0 555555
+run             100000
+unfix           lan_final
+unfix           nve_final
+write_data      data.nanowire_largo_final_v9 nocoeff

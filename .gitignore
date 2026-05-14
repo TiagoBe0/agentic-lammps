@@ -41,3 +41,10 @@ ENV/
 .Trashes
 ehthumbs.db
 Thumbs.db 
+
+# LAMMPS generated outputs
+runs/
+log.lammps
+.lammps_launch_*.log
+dump*
+*.dump
